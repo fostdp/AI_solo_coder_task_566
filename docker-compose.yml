@@ -1,0 +1,74 @@
+version: '3.8'
+
+services:
+  influxdb:
+    image: influxdb:2.7-alpine
+    container_name: gait-influxdb
+    restart: unless-stopped
+    ports:
+      - "8086:8086"
+    volumes:
+      - influxdb_data:/var/lib/influxdb2
+      - influxdb_config:/etc/influxdb2
+    environment:
+      - DOCKER_INFLUXDB_INIT_MODE=setup
+      - DOCKER_INFLUXDB_INIT_USERNAME=gaitadmin
+      - DOCKER_INFLUXDB_INIT_PASSWORD=gaitpassword123
+      - DOCKER_INFLUXDB_INIT_ORG=gait-analysis
+      - DOCKER_INFLUXDB_INIT_BUCKET=runs
+      - DOCKER_INFLUXDB_INIT_ADMIN_TOKEN=gait-super-secret-admin-token
+    healthcheck:
+      test: ["CMD", "influx", "ping"]
+      interval: 5s
+      timeout: 10s
+      retries: 5
+    networks:
+      - gait-network
+
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile.backend
+    container_name: gait-backend
+    restart: unless-stopped
+    ports:
+      - "3001:3001"
+    environment:
+      - NODE_ENV=production
+      - PORT=3001
+      - INFLUXDB_URL=http://influxdb:8086
+      - INFLUXDB_TOKEN=gait-super-secret-admin-token
+      - INFLUXDB_ORG=gait-analysis
+      - INFLUXDB_BUCKET=runs
+      - CORS_ORIGIN=http://localhost:3000
+    depends_on:
+      influxdb:
+        condition: service_healthy
+    volumes:
+      - ./api:/app/api
+      - /app/node_modules
+    networks:
+      - gait-network
+
+  frontend:
+    build:
+      context: .
+      dockerfile: Dockerfile.frontend
+    container_name: gait-frontend
+    restart: unless-stopped
+    ports:
+      - "3000:80"
+    environment:
+      - VITE_API_BASE_URL=http://localhost:3001/api
+    depends_on:
+      - backend
+    networks:
+      - gait-network
+
+volumes:
+  influxdb_data:
+  influxdb_config:
+
+networks:
+  gait-network:
+    driver: bridge
